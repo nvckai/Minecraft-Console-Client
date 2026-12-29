@@ -1,0 +1,109 @@
+name: Build & Release SPC Version
+
+on:
+  push:
+    tags:
+      - "spc-*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag"
+        required: true
+        default: "spc-v2.0.0-early-access.13"
+      version:
+        description: "Version string for zip filenames"
+        required: true
+        default: "v2.0.0-early-access.13"
+
+permissions:
+  contents: write
+
+env:
+  PROJECT: "MinecraftClient"
+  target-version: "net10.0"
+  dotnet-version: "10.0.x"
+  compile-flags: "--self-contained=true -c Release -p:UseAppHost=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=Embedded -p:PublishSingleFile=true"
+
+jobs:
+  meta:
+    runs-on: ubuntu-slim
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+      version: ${{ steps.resolve.outputs.version }}
+    steps:
+      - id: resolve
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+            VER="${{ github.event.inputs.version }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+            VER="${TAG#spc-}"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: meta
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        target: [win-x64, win-x86]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: true
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.dotnet-version }}
+
+      - name: Set Version Info
+        run: |
+          DATE_DASHED=$(date -u +'%Y-%m-%d')
+          COMMIT=$(echo "${{ github.sha }}" | cut -c 1-7)
+          echo "" >> "${{ env.PROJECT }}/Properties/AssemblyInfo.cs"
+          echo "[assembly: AssemblyConfiguration(\"SPC ${{ needs.meta.outputs.version }}, built on ${DATE_DASHED} from commit ${COMMIT}\")]" >> "${{ env.PROJECT }}/Properties/AssemblyInfo.cs"
+
+      - name: Publish ${{ matrix.target }}
+        run: dotnet publish "${{ env.PROJECT }}/${{ env.PROJECT }}.csproj" -f "${{ env.target-version }}" -r "${{ matrix.target }}" ${{ env.compile-flags }}
+        env:
+          DOTNET_NOLOGO: true
+
+      - name: Zip Artifact
+        run: |
+          OUT_DIR="${{ env.PROJECT }}/bin/Release/${{ env.target-version }}/${{ matrix.target }}/publish"
+          ZIP_NAME="Mcc-${{ needs.meta.outputs.version }}-${{ matrix.target }}.zip"
+          (cd "$OUT_DIR" && zip -9 "${{ github.workspace }}/$ZIP_NAME" "${{ env.PROJECT }}.exe")
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mcc-${{ needs.meta.outputs.version }}-${{ matrix.target }}
+          path: Mcc-${{ needs.meta.outputs.version }}-${{ matrix.target }}.zip
+          if-no-files-found: error
+
+  release:
+    needs: [meta, build]
+    runs-on: ubuntu-slim
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts/
+          merge-multiple: true
+
+      - name: Create GitHub Release
+        uses: ncipollo/release-action@v1.14.0
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          artifacts: "artifacts/*.zip"
+          tag: ${{ needs.meta.outputs.tag }}
+          name: "SPC ${{ needs.meta.outputs.version }}"
+          body: |
+            SPC-compatible Windows release built from `nvckai/Minecraft-Console-Client` (MCC 1.x, `net10.0`).
+            Supports `spcid.ultramc.co` (`26.1` / protocol `775`, Configuration `ResourcePack` + AuthMeUI `ShowDialog` + `CustomClickAction`).
+          generateReleaseNotes: true
+          allowUpdates: true
+          makeLatest: true
+          replacesArtifacts: true
