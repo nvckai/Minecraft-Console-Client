@@ -11,7 +11,7 @@ on:
         required: true
         default: "spc-v2.0.0-early-access.13"
       version:
-        description: "Version string for zip filenames"
+        description: "Version string for archive filenames"
         required: true
         default: "v2.0.0-early-access.13"
 
@@ -43,13 +43,31 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=$VER" >> "$GITHUB_OUTPUT"
 
+  test-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: true
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.dotnet-version }}
+
+      - name: Run unit tests on Linux
+        run: dotnet test MinecraftClient.Tests/MinecraftClient.Tests.csproj -c Release --verbosity normal
+        env:
+          DOTNET_NOLOGO: true
+
   build:
-    needs: meta
+    needs: [meta, test-linux]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       matrix:
-        target: [win-x64, win-x86]
+        target: [win-x64, win-x86, win-arm64, linux-x64, linux-arm, linux-arm64, osx-x64, osx-arm64]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -72,16 +90,23 @@ jobs:
         env:
           DOTNET_NOLOGO: true
 
-      - name: Zip Artifact
+      - name: Package Artifact
         run: |
           OUT_DIR="${{ env.PROJECT }}/bin/Release/${{ env.target-version }}/${{ matrix.target }}/publish"
-          ZIP_NAME="Mcc-${{ needs.meta.outputs.version }}-${{ matrix.target }}.zip"
-          (cd "$OUT_DIR" && zip -9 "${{ github.workspace }}/$ZIP_NAME" "${{ env.PROJECT }}.exe")
+          if [[ "${{ matrix.target }}" == win-* ]]; then
+            ARCHIVE="Mcc-${{ needs.meta.outputs.version }}-${{ matrix.target }}.zip"
+            (cd "$OUT_DIR" && zip -9 "${{ github.workspace }}/$ARCHIVE" "${{ env.PROJECT }}.exe")
+          else
+            ARCHIVE="Mcc-${{ needs.meta.outputs.version }}-${{ matrix.target }}.tar.gz"
+            chmod +x "$OUT_DIR/${{ env.PROJECT }}"
+            tar -czf "${{ github.workspace }}/$ARCHIVE" -C "$OUT_DIR" "${{ env.PROJECT }}"
+          fi
+          echo "archive=$ARCHIVE" >> "$GITHUB_ENV"
 
       - uses: actions/upload-artifact@v4
         with:
           name: Mcc-${{ needs.meta.outputs.version }}-${{ matrix.target }}
-          path: Mcc-${{ needs.meta.outputs.version }}-${{ matrix.target }}.zip
+          path: ${{ env.archive }}
           if-no-files-found: error
 
   release:
@@ -97,20 +122,23 @@ jobs:
         uses: ncipollo/release-action@v1.14.0
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-          artifacts: "artifacts/*.zip"
+          artifacts: "artifacts/*"
           tag: ${{ needs.meta.outputs.tag }}
-          name: "MCC v2.0.0-early-access.13 (SPC - Ayai and Saki)"
+          name: "MCC ${{ needs.meta.outputs.version }} (SPC - Ayai and Saki)"
           body: |
             # Minecraft Console Client — for SPC (Ayai and Saki)
 
-            Windows builds (`win-x64` and `win-x86`) based on `Minecraft-Console-Client` (`net10.0`).
+            Cross-platform builds based on `Minecraft-Console-Client` (`net10.0`), validated with Linux unit tests (`ubuntu-latest`).
 
             ## Downloads
-            - `Mcc-v2.0.0-early-access.13-win-x64.zip` — Windows 64-bit
-            - `Mcc-v2.0.0-early-access.13-win-x86.zip` — Windows 32-bit
+            - Windows: `win-x64`, `win-x86`, `win-arm64` (`.zip`)
+            - Linux: `linux-x64`, `linux-arm64`, `linux-arm` (`.tar.gz`)
+            - macOS: `osx-x64`, `osx-arm64` (`.tar.gz`)
 
             ## Notes
             - Supports `26.1` (protocol `775`) and configuration dialogs (`ShowDialog` / `ResourcePack`).
+            - Supports `/login <password>`, `/register <password> [confirm]`, and `ScriptScheduler` auto-login on AuthMeUI configuration dialogs.
+            - Expanded default `AutoRelog` kick messages for server restarts and throttles.
             - Upstream reference: https://github.com/MCCTeam/Minecraft-Console-Client/releases#release-v2.0.0-early-access.13
           generateReleaseNotes: true
           allowUpdates: true
