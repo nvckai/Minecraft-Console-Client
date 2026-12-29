@@ -162,6 +162,22 @@ public sealed class AutoRelogRetryPolicyTests
             out _));
     }
 
+    [Theory]
+    [InlineData("Server closed")]
+    [InlineData("Server is restarting")]
+    [InlineData("Server is shutting down")]
+    [InlineData("Connection throttled! Please wait before reconnecting.")]
+    public void DefaultKickMessagesMatchCommonRestartAndThrottleReasons(string message)
+    {
+        var defaults = new AutoRelog.Configs().Kick_Messages;
+        Assert.True(AutoRelogRetryPolicy.ShouldReconnect(
+            ChatBot.DisconnectReason.InGameKick,
+            message,
+            ignoreKickMessage: false,
+            defaults,
+            out _));
+    }
+
     private sealed class ManualTimeProvider : TimeProvider
     {
         private DateTimeOffset utcNow = DateTimeOffset.UnixEpoch;

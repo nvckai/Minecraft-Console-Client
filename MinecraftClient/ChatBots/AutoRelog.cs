@@ -29,7 +29,17 @@ namespace MinecraftClient.ChatBots
             public bool Ignore_Kick_Message = false;
 
             [TomlPrecedingComment("$ChatBot.AutoRelog.Kick_Messages$")]
-            public string[] Kick_Messages = new string[] { "Connection has been lost", "Server is restarting", "Server is full", "Too Many people" };
+            public string[] Kick_Messages = new string[]
+            {
+                "Connection has been lost",
+                "Server is restarting",
+                "Server closed",
+                "shutting down",
+                "restarting",
+                "Connection throttled",
+                "Server is full",
+                "Too Many people"
+            };
 
             public void OnSettingUpdate()
             {
