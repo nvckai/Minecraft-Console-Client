@@ -99,10 +99,19 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
           artifacts: "artifacts/*.zip"
           tag: ${{ needs.meta.outputs.tag }}
-          name: "SPC ${{ needs.meta.outputs.version }}"
+          name: "MCC v2.0.0-early-access.13 (SPC - Ayai and Saki)"
           body: |
-            SPC-compatible Windows release built from `nvckai/Minecraft-Console-Client` (MCC 1.x, `net10.0`).
-            Supports `spcid.ultramc.co` (`26.1` / protocol `775`, Configuration `ResourcePack` + AuthMeUI `ShowDialog` + `CustomClickAction`).
+            # Minecraft Console Client — for SPC (Ayai and Saki)
+
+            Windows builds (`win-x64` and `win-x86`) based on `Minecraft-Console-Client` (`net10.0`).
+
+            ## Downloads
+            - `Mcc-v2.0.0-early-access.13-win-x64.zip` — Windows 64-bit
+            - `Mcc-v2.0.0-early-access.13-win-x86.zip` — Windows 32-bit
+
+            ## Notes
+            - Supports `26.1` (protocol `775`) and configuration dialogs (`ShowDialog` / `ResourcePack`).
+            - Upstream reference: https://github.com/MCCTeam/Minecraft-Console-Client/releases#release-v2.0.0-early-access.13
           generateReleaseNotes: true
           allowUpdates: true
           makeLatest: true

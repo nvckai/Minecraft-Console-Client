@@ -1812,6 +1812,9 @@ namespace MinecraftClient
 
             if (!CanSendMessage)
             {
+                if (TryHandleAuthDialogCommand(text))
+                    return;
+
                 Log.Warn(Translations.mcc_send_text_not_connected);
                 return;
             }
@@ -3461,11 +3464,101 @@ namespace MinecraftClient
             Dialogs.StoreRegistryDialog(protocolId, resourceId, dialog);
         }
 
+        internal bool AuthDialogCompleted { get; private set; }
+
         public void OnDialogShown(DialogDefinition dialog, DialogPhase phase)
         {
             var instance = Dialogs.Show(dialog, phase);
+            if (TryAutoSubmitAuthDialog(instance))
+                return;
+
             if (!Tui.DialogTuiHost.TryOpen(this, instance, force: phase == DialogPhase.Configuration))
                 ConsoleIO.WriteLineFormatted(DialogFormatter.Render(instance), acceptnewlines: true);
+        }
+
+        private bool TryAutoSubmitAuthDialog(DialogInstance instance)
+        {
+            if (instance.Phase != DialogPhase.Configuration || AuthDialogCompleted)
+                return false;
+
+            if (!ScriptScheduler.Config.Enabled || ScriptScheduler.Config.TaskList is null)
+                return false;
+
+            foreach (var task in ScriptScheduler.Config.TaskList)
+            {
+                if (task is null || (!task.Trigger_On_Login && !task.Trigger_On_First_Login))
+                    continue;
+
+                var action = task.Action?.Trim();
+                if (string.IsNullOrEmpty(action) || !action.StartsWith("send ", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                var cmd = action[5..].Trim();
+                if (TryHandleAuthDialogCommand(cmd))
+                    return true;
+            }
+
+            return false;
+        }
+
+        private bool TryHandleAuthDialogCommand(string text)
+        {
+            var instance = Dialogs.Current;
+            if (instance is null || instance.Phase != DialogPhase.Configuration)
+                return false;
+
+            var trimmed = text.Trim();
+            bool isRegister;
+            string argText;
+            if (trimmed.StartsWith("/login ", StringComparison.OrdinalIgnoreCase))
+            {
+                isRegister = false;
+                argText = trimmed[7..];
+            }
+            else if (trimmed.StartsWith("/register ", StringComparison.OrdinalIgnoreCase))
+            {
+                isRegister = true;
+                argText = trimmed[10..];
+            }
+            else
+            {
+                return false;
+            }
+
+            var parts = argText.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length == 0)
+                return false;
+
+            var expectedId = isRegister ? "authmeui:action/register" : "authmeui:action/login";
+            var button = instance.Definition.Actions.FirstOrDefault(a =>
+                a.Action is { Kind: DialogActionKind.CustomClick } act &&
+                string.Equals(act.Id, expectedId, StringComparison.OrdinalIgnoreCase));
+            if (button is null)
+                return false;
+
+            var password = parts[0];
+            var confirmPassword = parts.Length > 1 ? parts[1] : password;
+            foreach (var input in instance.Definition.Inputs)
+            {
+                if (input.Key.Equals("password", StringComparison.OrdinalIgnoreCase))
+                    Dialogs.SetInput(input.Key, password);
+                else if (isRegister && input.Key.Contains("password", StringComparison.OrdinalIgnoreCase))
+                    Dialogs.SetInput(input.Key, confirmPassword);
+            }
+
+            AuthDialogCompleted = true;
+            var result = Dialogs.Click(button.Index);
+            if (!result.Success)
+            {
+                AuthDialogCompleted = false;
+                Log.Warn(result.Message);
+            }
+            else
+            {
+                Log.Info(result.Message);
+            }
+
+            return true;
         }
 
         public void OnDialogRegistryReferenceShown(int protocolId, DialogPhase phase)

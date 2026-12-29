@@ -259,7 +259,15 @@ namespace MinecraftClient.ChatBots
             {
                 TaskConfig task = Config.TaskList[taskIndex];
                 if (task.Trigger_On_Login || (isFirstLogin && task.Trigger_On_First_Login))
+                {
+                    var trimmedAction = task.Action?.Trim() ?? string.Empty;
+                    if (Handler.AuthDialogCompleted &&
+                        (trimmedAction.StartsWith("send /login ", StringComparison.OrdinalIgnoreCase) ||
+                         trimmedAction.StartsWith("send /register ", StringComparison.OrdinalIgnoreCase)))
+                        continue;
+
                     RunTaskAction(task, taskIndex, string.Format(Translations.bot_scriptScheduler_running_login, task.Action));
+                }
             }
 
             firstlogin_done = true;
